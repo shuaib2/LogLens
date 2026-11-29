@@ -1,0 +1,148 @@
+#root {
+  min-height: 100vh;
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.topbar {
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  height: 64px;
+  justify-content: space-between;
+  padding: 0 clamp(20px, 5vw, 72px);
+}
+
+.wordmark {
+  align-items: center;
+  color: var(--text-strong);
+  display: inline-flex;
+  font-size: 15px;
+  font-weight: 650;
+  gap: 10px;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.wordmark-icon {
+  align-items: center;
+  background: var(--accent);
+  border-radius: 7px;
+  color: #101114;
+  display: inline-flex;
+  font-size: 13px;
+  height: 26px;
+  justify-content: center;
+  width: 26px;
+}
+
+.privacy-label {
+  align-items: center;
+  color: var(--text-muted);
+  display: inline-flex;
+  font-size: 12px;
+  gap: 8px;
+}
+
+.privacy-dot {
+  background: var(--accent);
+  border-radius: 50%;
+  height: 7px;
+  width: 7px;
+}
+
+.workspace {
+  margin: 0 auto;
+  max-width: 860px;
+  padding: clamp(68px, 11vh, 112px) 24px 80px;
+}
+
+.eyebrow {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.13em;
+  margin: 0 0 20px;
+}
+
+h1 {
+  color: var(--text-strong);
+  font-size: clamp(36px, 6vw, 58px);
+  font-weight: 600;
+  letter-spacing: -0.055em;
+  line-height: 1.08;
+  margin: 0;
+}
+
+.intro {
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1.7;
+  margin: 18px 0 42px;
+  max-width: 560px;
+}
+
+.log-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+}
+
+.log-panel label {
+  color: var(--text-strong);
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+  margin-bottom: 12px;
+}
+
+.log-panel textarea {
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-strong);
+  display: block;
+  font: 13px/1.6 var(--mono);
+  min-height: 220px;
+  padding: 14px;
+  resize: vertical;
+  width: 100%;
+}
+
+.log-panel textarea::placeholder {
+  color: #656a75;
+}
+
+.log-panel textarea:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  outline-offset: 1px;
+}
+
+.panel-note {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.6;
+  margin: 12px 0 0;
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    height: 58px;
+  }
+
+  .workspace {
+    padding-top: 64px;
+  }
+
+  .intro {
+    font-size: 14px;
+  }
+
+  .log-panel {
+    padding: 14px;
+  }
+}
