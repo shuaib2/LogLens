@@ -1,14 +1,16 @@
 :root {
-  --canvas: #101114;
-  --surface: #16181d;
-  --border: #2b2e35;
-  --text-strong: #f2f3f5;
-  --text-muted: #9a9eaa;
-  --accent: #61e6ae;
-  --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  --app-bg: #0c0d10;
+  --panel-bg: #111216;
+  --border-subtle: #22242b;
+  --text-primary: #e5e7eb;
+  --text-muted: #8e949f;
+  --blue: #438df2;
+  --green: #4bc99a;
+  --font-mono:
+    "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
-  background: var(--canvas);
-  color: var(--text-strong);
+  background: var(--app-bg);
+  color: var(--text-primary);
   color-scheme: dark;
   font-family:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -24,18 +26,51 @@
   box-sizing: border-box;
 }
 
-body {
+html,
+body,
+#root {
+  height: 100%;
   margin: 0;
   min-width: 320px;
+  width: 100%;
+}
+
+body {
   min-height: 100vh;
+  overflow: hidden;
 }
 
 button,
-textarea {
+input,
+select {
   font: inherit;
 }
 
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #70aafa;
+  outline-offset: 2px;
+}
+
 ::selection {
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
-  color: var(--text-strong);
+  background: #327fd866;
+  color: #fff;
+}
+
+::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #343740;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
 }
