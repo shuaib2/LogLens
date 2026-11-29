@@ -11,7 +11,8 @@ in your browser.
 LogLens is in early development. The dashboard includes synthetic sample events
 and a local paste-and-analyze flow for plain-text and JSON logs. It recognizes
 common timestamps and severity labels, retains unrecognized lines, and attaches
-stack-trace lines to their preceding event.
+stack-trace lines to their preceding event. Parsing and redaction run in a
+cancellable Web Worker to keep the interface responsive during larger analyses.
 
 ## Development
 
@@ -38,4 +39,5 @@ for production secrets.
 - React
 - TypeScript
 - Vite
+- Web Workers
 - Vitest

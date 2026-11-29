@@ -15,6 +15,7 @@ import {
   Globe,
   Hash,
   Layers,
+  LoaderCircle,
   LockKeyhole,
   PanelLeftClose,
   PanelLeftOpen,
@@ -26,10 +27,18 @@ import {
   Terminal,
   X,
 } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { demoLogs } from './data/demoLogs'
-import { parseLogText } from './lib/logParser'
+import { parseLogTextInWorker } from './lib/logParserWorker'
 import type { LogEntry, LogLevel } from './types/log'
 import './App.css'
 
@@ -285,6 +294,7 @@ function App() {
   const [pasteDialogOpen, setPasteDialogOpen] = useState(false)
   const [pasteText, setPasteText] = useState('')
   const [parseError, setParseError] = useState('')
+  const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [parsedLineCount, setParsedLineCount] = useState(0)
   const [redactedCount, setRedactedCount] = useState(0)
   const [queryMode, setQueryMode] = useState<QueryMode>('search')
@@ -293,20 +303,28 @@ function App() {
   const [grouping, setGrouping] = useState<Grouping>('None')
   const [expandedLog, setExpandedLog] = useState<string | null>(null)
   const [fieldsVisible, setFieldsVisible] = useState(true)
+  const parseAbortController = useRef<AbortController | null>(null)
+
+  const closePasteDialog = useCallback(() => {
+    parseAbortController.current?.abort()
+    parseAbortController.current = null
+    setIsAnalyzing(false)
+    setPasteDialogOpen(false)
+    setPasteText('')
+    setParseError('')
+  }, [])
 
   useEffect(() => {
     if (!pasteDialogOpen) return
 
     function handleEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
-      setPasteDialogOpen(false)
-      setPasteText('')
-      setParseError('')
+      closePasteDialog()
     }
 
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [pasteDialogOpen])
+  }, [closePasteDialog, pasteDialogOpen])
 
   const filteredLogs = useMemo(() => {
     const queryResults = logs.filter((log) =>
@@ -355,31 +373,44 @@ function App() {
     }))
     .filter((group) => group.fields.length > 0)
 
-  function closePasteDialog() {
-    setPasteDialogOpen(false)
-    setPasteText('')
-    setParseError('')
-  }
-
-  function analyzePastedLogs(event: FormEvent<HTMLFormElement>) {
+  async function analyzePastedLogs(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const parsed = parseLogText(pasteText)
-    if (parsed.entries.length === 0) {
-      setParseError('Paste at least one non-empty log line to analyze.')
-      return
-    }
+    if (isAnalyzing || !pasteText.trim()) return
 
-    setLogs(parsed.entries)
-    setDataSource('pasted')
-    setParsedLineCount(parsed.lineCount)
-    setRedactedCount(parsed.redactedCount)
-    setQuery('')
-    setAppliedQuery('')
-    setQueryMode('search')
-    setResultSearch('')
-    setGrouping('None')
-    setExpandedLog(null)
-    closePasteDialog()
+    const controller = new AbortController()
+    parseAbortController.current = controller
+    setIsAnalyzing(true)
+    setParseError('')
+
+    try {
+      const parsed = await parseLogTextInWorker(pasteText, controller.signal)
+      if (parsed.entries.length === 0) {
+        setParseError('Paste at least one non-empty log line to analyze.')
+        return
+      }
+
+      setLogs(parsed.entries)
+      setDataSource('pasted')
+      setParsedLineCount(parsed.lineCount)
+      setRedactedCount(parsed.redactedCount)
+      setQuery('')
+      setAppliedQuery('')
+      setQueryMode('search')
+      setResultSearch('')
+      setGrouping('None')
+      setExpandedLog(null)
+      closePasteDialog()
+    } catch (error) {
+      if (controller.signal.aborted) return
+      const message =
+        error instanceof Error ? error.message : 'Unexpected analysis error.'
+      setParseError(`Could not analyze logs: ${message}`)
+    } finally {
+      if (parseAbortController.current === controller) {
+        parseAbortController.current = null
+        setIsAnalyzing(false)
+      }
+    }
   }
 
   function restoreSampleData() {
@@ -978,6 +1009,7 @@ function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="paste-dialog-title"
+            aria-busy={isAnalyzing}
           >
             <header className="paste-dialog-header">
               <div className="paste-dialog-heading">
@@ -1008,6 +1040,7 @@ function App() {
                   setPasteText(event.target.value)
                   setParseError('')
                 }}
+                disabled={isAnalyzing}
                 placeholder={'Paste plain-text or JSON logs here…\n\n2026-11-29T14:17:58Z ERROR upstream request failed'}
                 spellCheck={false}
                 aria-describedby="paste-privacy-note"
@@ -1015,6 +1048,11 @@ function App() {
               {parseError && (
                 <p className="paste-error" role="alert">
                   {parseError}
+                </p>
+              )}
+              {isAnalyzing && (
+                <p className="analysis-status" role="status">
+                  Analyzing locally in the background…
                 </p>
               )}
               <div className="paste-dialog-meta">
@@ -1034,9 +1072,17 @@ function App() {
                 <button className="cancel-button" type="button" onClick={closePasteDialog}>
                   Cancel
                 </button>
-                <button className="run-button analyze-button" type="submit" disabled={!pasteText.trim()}>
-                  <Play size={13} fill="currentColor" />
-                  Analyze logs
+                <button
+                  className="run-button analyze-button"
+                  type="submit"
+                  disabled={!pasteText.trim() || isAnalyzing}
+                >
+                  {isAnalyzing ? (
+                    <LoaderCircle size={13} className="analysis-spinner" />
+                  ) : (
+                    <Play size={13} fill="currentColor" />
+                  )}
+                  {isAnalyzing ? 'Analyzing…' : 'Analyze logs'}
                 </button>
               </footer>
             </form>

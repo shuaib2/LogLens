@@ -1634,6 +1634,12 @@
   margin: 8px 0 0;
 }
 
+.analysis-status {
+  color: #a9ccff;
+  font-size: 10px;
+  margin: 8px 0 0;
+}
+
 .paste-dialog-actions {
   display: flex;
   gap: 8px;
@@ -1667,6 +1673,22 @@
   border-color: #343e4c;
   color: #7d8999;
   cursor: not-allowed;
+}
+
+.analysis-spinner {
+  animation: analysis-spin 1s linear infinite;
+}
+
+@keyframes analysis-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-spinner {
+    animation: none;
+  }
 }
 
 @media (max-width: 1080px) {
