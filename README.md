@@ -8,12 +8,10 @@ in your browser.
 
 ## Project status
 
-LogLens is in early development. The current dashboard uses synthetic sample
-events to demonstrate searching, grouping, event details, and CSV export. It
-does not yet accept or analyze pasted application logs.
-
-Log parsing, stack-trace handling, and sensitive-data redaction are planned
-before real log input is enabled.
+LogLens is in early development. The dashboard includes synthetic sample events
+and a local paste-and-analyze flow for plain-text and JSON logs. It recognizes
+common timestamps and severity labels, retains unrecognized lines, and attaches
+stack-trace lines to their preceding event.
 
 ## Development
 
@@ -24,15 +22,20 @@ npm install
 npm run dev
 ```
 
-Create a production build with `npm run build`.
+Run parser tests with `npm test`, lint with `npm run lint`, and create a
+production build with `npm run build`.
 
 ## Privacy
 
-LogLens is being built around local processing. The current dashboard operates
-on bundled demo data only; do not use it to inspect production logs yet.
+Pasted logs are processed in the browser and are not uploaded. Common email
+addresses, labeled secrets, bearer tokens, JWTs, and private-key blocks are
+redacted before results are displayed or exported. Redaction is best-effort;
+review the output before sharing and do not rely on it as the only protection
+for production secrets.
 
 ## Technology
 
 - React
 - TypeScript
 - Vite
+- Vitest

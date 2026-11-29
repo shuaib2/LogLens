@@ -566,6 +566,27 @@
   white-space: nowrap;
 }
 
+.paste-button {
+  align-items: center;
+  background: #1c2a3d;
+  border: 1px solid #345781;
+  border-radius: 4px;
+  color: #b7d4ff;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 10px;
+  gap: 7px;
+  height: 27px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.paste-button:hover {
+  background: #243a55;
+  border-color: #4a77ac;
+  color: #e0edff;
+}
+
 .quiet-button:disabled {
   opacity: 0.76;
 }
@@ -887,6 +908,21 @@
   color: #7d838e;
 }
 
+.restore-sample-button {
+  background: transparent;
+  border: 0;
+  color: #83b4f7;
+  cursor: pointer;
+  font-size: 9px;
+  margin-left: 4px;
+  padding: 2px 3px;
+}
+
+.restore-sample-button:hover {
+  color: #c1dcff;
+  text-decoration: underline;
+}
+
 .results-controls {
   gap: 8px;
 }
@@ -1197,6 +1233,11 @@
   color: #ffb4b8;
 }
 
+.level-fatal {
+  background: #70252e;
+  color: #ffc0c3;
+}
+
 .level-warn {
   background: #5b4421;
   color: #f5ca79;
@@ -1205,6 +1246,13 @@
 .level-info {
   background: #233f66;
   color: #9ac7ff;
+}
+
+.level-debug,
+.level-trace,
+.level-unknown {
+  background: #292c33;
+  color: #c2c7d0;
 }
 
 .status-pill {
@@ -1357,6 +1405,12 @@
   margin: 10px 0 0;
 }
 
+.detail-primary > .source-line {
+  color: #828996;
+  font: 9px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
 .stack-trace {
   background: #090a0d;
   border: 1px solid #24272e;
@@ -1449,6 +1503,170 @@
   position: absolute;
   white-space: nowrap;
   width: 1px;
+}
+
+.paste-backdrop {
+  align-items: center;
+  background: #050608c9;
+  backdrop-filter: blur(3px);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 20px;
+  position: fixed;
+  z-index: 20;
+}
+
+.paste-dialog {
+  background: #13151a;
+  border: 1px solid #343841;
+  border-radius: 9px;
+  box-shadow: 0 24px 80px #0009;
+  max-width: 680px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.paste-dialog-header {
+  align-items: center;
+  border-bottom: 1px solid #292c33;
+  display: flex;
+  justify-content: space-between;
+  padding: 16px 18px;
+}
+
+.paste-dialog-heading {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.paste-dialog-icon {
+  align-items: center;
+  background: #1c2a3d;
+  border: 1px solid #2d4d74;
+  border-radius: 6px;
+  color: #a9ccff;
+  display: flex;
+  height: 34px;
+  justify-content: center;
+  width: 34px;
+}
+
+.paste-dialog-heading h2 {
+  color: #e5e8ee;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.paste-dialog-heading p {
+  color: #969ca7;
+  font-size: 10px;
+  margin: 0;
+}
+
+.paste-form {
+  padding: 16px 18px 18px;
+}
+
+.paste-form > label {
+  color: #d3d6dd;
+  display: block;
+  font-size: 10px;
+  font-weight: 550;
+  margin-bottom: 8px;
+}
+
+.paste-form textarea {
+  background: #0a0b0e;
+  border: 1px solid #30343d;
+  border-radius: 5px;
+  color: #d3dae5;
+  display: block;
+  font: 11px/1.65 var(--font-mono);
+  min-height: 250px;
+  padding: 12px;
+  resize: vertical;
+  width: 100%;
+}
+
+.paste-form textarea::placeholder {
+  color: #747b87;
+  opacity: 1;
+}
+
+.paste-form textarea:focus {
+  border-color: #4c80c5;
+  outline: 1px solid #4c80c540;
+}
+
+.paste-dialog-meta {
+  align-items: center;
+  color: #828894;
+  display: flex;
+  font: 9px/1 var(--font-mono);
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.paste-privacy {
+  align-items: center;
+  color: #8bc9a9;
+  display: inline-flex;
+  gap: 5px;
+}
+
+.redaction-disclaimer {
+  background: #191b20;
+  border: 1px solid #292c33;
+  border-radius: 4px;
+  color: #a3a8b2;
+  font-size: 9px;
+  line-height: 1.5;
+  margin: 13px 0 0;
+  padding: 8px 9px;
+}
+
+.paste-error {
+  color: #ff9a9f;
+  font-size: 10px;
+  margin: 8px 0 0;
+}
+
+.paste-dialog-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 17px;
+}
+
+.cancel-button {
+  background: #1b1d22;
+  border: 1px solid #363941;
+  border-radius: 4px;
+  color: #c2c6ce;
+  cursor: pointer;
+  font-size: 10px;
+  height: 29px;
+  padding: 0 11px;
+}
+
+.cancel-button:hover {
+  background: #252830;
+}
+
+.analyze-button {
+  height: 29px;
+  margin: 0;
+  padding: 0 11px;
+}
+
+.analyze-button:disabled {
+  background: #27313e;
+  border-color: #343e4c;
+  color: #7d8999;
+  cursor: not-allowed;
 }
 
 @media (max-width: 1080px) {
@@ -1548,6 +1766,12 @@
   .muted-tab,
   .quiet-button {
     display: none;
+  }
+
+  .paste-button {
+    font-size: 9px;
+    gap: 5px;
+    padding: 0 7px;
   }
 
   .run-button {

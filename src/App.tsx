@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock3,
   Database,
+  FileText,
   Filter,
   Globe,
   Hash,
@@ -25,8 +26,11 @@ import {
   Terminal,
   X,
 } from 'lucide-react'
-import { Fragment, useMemo, useState, type FormEvent } from 'react'
-import { demoLogs, type LogEntry, type LogLevel } from './data/demoLogs'
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { demoLogs } from './data/demoLogs'
+import { parseLogText } from './lib/logParser'
+import type { LogEntry, LogLevel } from './types/log'
 import './App.css'
 
 type QueryMode = 'search' | 'logs'
@@ -36,48 +40,58 @@ const fieldGroups = [
   {
     title: 'CORE FIELDS',
     fields: [
-      { name: '_msg', kind: 'text', query: 'TLS handshake' },
-      { name: 'level', kind: 'text', query: 'level=ERROR' },
-      { name: '_time', kind: 'date', query: '2026-11-29' },
+      { name: '_msg', kind: 'text' },
+      { name: 'level', kind: 'text' },
+      { name: '_time', kind: 'date' },
     ],
   },
   {
     title: 'CONTEXT FIELDS',
     fields: [
-      { name: 'service_name', kind: 'text', query: 'service_name:gateway' },
-      { name: 'host', kind: 'text', query: 'host:edge-02' },
+      { name: 'service_name', kind: 'text' },
+      { name: 'host', kind: 'text' },
     ],
   },
   {
     title: 'FILTERABLE FIELDS',
     fields: [
-      { name: 'duration_ms', kind: 'number', query: 'duration_ms>100' },
-      { name: 'region', kind: 'text', query: 'region:fra' },
-      { name: 'status', kind: 'number', query: 'status=503' },
-      { name: 'request_id', kind: 'text', query: 'request_id:req-8f31' },
+      { name: 'duration_ms', kind: 'number' },
+      { name: 'region', kind: 'text' },
+      { name: 'status', kind: 'number' },
+      { name: 'request_id', kind: 'text' },
     ],
   },
   {
     title: 'SYSTEM FIELDS',
     fields: [
-      { name: '_stream', kind: 'text', query: 'service_name:gateway' },
-      { name: '_stream_id', kind: 'text', query: 'host:edge-03' },
+      { name: '_stream', kind: 'text' },
+      { name: '_stream_id', kind: 'text' },
     ],
   },
 ]
 
-const histogram = [3, 5, 4, 7, 5, 2, 3, 2, 6, 3, 8, 4, 2, 5, 4, 1, 3, 2, 5, 4, 3, 7, 5, 6]
-
 const logFields: Record<string, (log: LogEntry) => string> = {
   _msg: (log) => log.message,
   _time: (log) => log.timestamp,
-  duration_ms: (log) => String(log.durationMs),
-  host: (log) => log.host,
+  _stream: (log) => log.service ?? '',
+  _stream_id: (log) => log.requestId ?? '',
+  duration_ms: (log) => (log.durationMs === undefined ? '' : String(log.durationMs)),
+  host: (log) => log.host ?? '',
   level: (log) => log.level,
-  region: (log) => log.region,
-  request_id: (log) => log.requestId,
-  service_name: (log) => log.service,
-  status: (log) => String(log.status),
+  region: (log) => log.region ?? '',
+  request_id: (log) => log.requestId ?? '',
+  service_name: (log) => log.service ?? '',
+  status: (log) => (log.status === undefined ? '' : String(log.status)),
+}
+
+const severityOrder: Record<LogLevel, number> = {
+  FATAL: 0,
+  ERROR: 1,
+  WARN: 2,
+  INFO: 3,
+  DEBUG: 4,
+  TRACE: 5,
+  UNKNOWN: 6,
 }
 
 function fieldIcon(kind: string) {
@@ -88,6 +102,58 @@ function fieldIcon(kind: string) {
 
 function getFieldValue(log: LogEntry, field: string) {
   return logFields[field]?.(log) ?? ''
+}
+
+function getFieldQuery(field: string, logs: LogEntry[]) {
+  const queryField =
+    field === '_stream' ? 'service_name' : field === '_stream_id' ? 'request_id' : field
+  const value = logs.map((log) => getFieldValue(log, field)).find(Boolean)
+  if (!value) return ''
+  return ['level', 'duration_ms', 'status'].includes(field)
+    ? `${queryField}=${value}`
+    : `${queryField}:${value}`
+}
+
+function getHistogram(logs: LogEntry[]) {
+  const bucketCount = 36
+  const defaultWindow = 3 * 60 * 60 * 1000
+  const times = logs
+    .map((log) => Date.parse(log.timestamp))
+    .filter((time) => Number.isFinite(time))
+  const counts = Array.from({ length: bucketCount }, () => 0)
+
+  if (times.length === 0) {
+    return { counts, labels: ['—', '—', '—', '—', '—'], granularity: '5m' }
+  }
+
+  const { earliest, end } = times.reduce(
+    (range, time) => ({
+      earliest: Math.min(range.earliest, time),
+      end: Math.max(range.end, time),
+    }),
+    { earliest: Number.POSITIVE_INFINITY, end: Number.NEGATIVE_INFINITY },
+  )
+  const start = Math.min(earliest, end - defaultWindow)
+  const span = Math.max(end - start, 1)
+  const bucketSize = span / bucketCount
+  for (const time of times) {
+    const bucket = Math.min(
+      bucketCount - 1,
+      Math.max(0, Math.floor((time - start) / bucketSize)),
+    )
+    counts[bucket] += 1
+  }
+
+  const labels = [0, 0.25, 0.5, 0.75, 1].map((position) =>
+    new Date(start + span * position).toISOString().slice(11, 16),
+  )
+  const minutesPerBucket = Math.round(bucketSize / 60000)
+  const granularity =
+    minutesPerBucket >= 60 && minutesPerBucket % 60 === 0
+      ? `${minutesPerBucket / 60}h`
+      : `${minutesPerBucket}m`
+
+  return { counts, labels, granularity }
 }
 
 function matchesField(log: LogEntry, field: string, operator: string, expected: string) {
@@ -164,10 +230,10 @@ function levelClass(level: LogLevel) {
 }
 
 function formatTimestamp(timestamp: string) {
-  return timestamp.replace('T', ' ').replace('Z', '')
+  return timestamp ? timestamp.replace('T', ' ').replace('Z', '') : '—'
 }
 
-function downloadCsv(logs: LogEntry[]) {
+function downloadCsv(logs: LogEntry[], dataSource: 'sample' | 'pasted') {
   const columns = [
     'timestamp',
     'level',
@@ -183,31 +249,44 @@ function downloadCsv(logs: LogEntry[]) {
     log.timestamp,
     log.level,
     log.message,
-    log.service,
-    log.durationMs,
-    log.host,
-    log.status,
-    log.region,
-    log.requestId,
+    log.service ?? '',
+    log.durationMs ?? '',
+    log.host ?? '',
+    log.status ?? '',
+    log.region ?? '',
+    log.requestId ?? '',
   ])
   const csv = [columns, ...rows]
     .map((row) =>
       row
-        .map((value) => `"${String(value).replace(/"/g, '""')}"`)
+        .map((value) => {
+          const text = String(value ?? '')
+          const safeText = /^[\t\r ]*[=+\-@]/.test(text) ? `'${text}` : text
+          return `"${safeText.replace(/"/g, '""')}"`
+        })
         .join(','),
     )
     .join('\r\n')
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = 'loglens-sample-logs.csv'
+  anchor.download = `loglens-${dataSource}-logs.csv`
+  document.body.appendChild(anchor)
   anchor.click()
-  URL.revokeObjectURL(url)
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function App() {
   const [query, setQuery] = useState('level=ERROR')
   const [appliedQuery, setAppliedQuery] = useState('level=ERROR')
+  const [logs, setLogs] = useState<LogEntry[]>(demoLogs)
+  const [dataSource, setDataSource] = useState<'sample' | 'pasted'>('sample')
+  const [pasteDialogOpen, setPasteDialogOpen] = useState(false)
+  const [pasteText, setPasteText] = useState('')
+  const [parseError, setParseError] = useState('')
+  const [parsedLineCount, setParsedLineCount] = useState(0)
+  const [redactedCount, setRedactedCount] = useState(0)
   const [queryMode, setQueryMode] = useState<QueryMode>('search')
   const [fieldSearch, setFieldSearch] = useState('')
   const [resultSearch, setResultSearch] = useState('')
@@ -215,8 +294,22 @@ function App() {
   const [expandedLog, setExpandedLog] = useState<string | null>(null)
   const [fieldsVisible, setFieldsVisible] = useState(true)
 
+  useEffect(() => {
+    if (!pasteDialogOpen) return
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setPasteDialogOpen(false)
+      setPasteText('')
+      setParseError('')
+    }
+
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [pasteDialogOpen])
+
   const filteredLogs = useMemo(() => {
-    const queryResults = demoLogs.filter((log) =>
+    const queryResults = logs.filter((log) =>
       matchesQuery(log, appliedQuery, queryMode),
     )
     const resultTerm = resultSearch.trim().toLowerCase()
@@ -227,20 +320,20 @@ function App() {
         .join(' ')
         .includes(resultTerm),
     )
-  }, [appliedQuery, queryMode, resultSearch])
+  }, [appliedQuery, logs, queryMode, resultSearch])
 
   const groupedLogs = useMemo(() => {
     if (grouping === 'None') return [{ name: '', logs: filteredLogs }]
 
     const groups = new Map<string, LogEntry[]>()
     for (const log of filteredLogs) {
-      const name = grouping === 'Severity' ? log.level : log.service
+      const name =
+        grouping === 'Severity' ? log.level : log.service ?? 'Unknown service'
       const existing = groups.get(name) ?? []
       existing.push(log)
       groups.set(name, existing)
     }
 
-    const severityOrder: Record<LogLevel, number> = { ERROR: 0, WARN: 1, INFO: 2 }
     return [...groups.entries()]
       .sort(([left], [right]) =>
         grouping === 'Severity'
@@ -249,6 +342,9 @@ function App() {
       )
       .map(([name, logs]) => ({ name, logs }))
   }, [filteredLogs, grouping])
+
+  const histogram = useMemo(() => getHistogram(filteredLogs), [filteredLogs])
+  const histogramMaximum = Math.max(1, ...histogram.counts)
 
   const visibleFieldGroups = fieldGroups
     .map((group) => ({
@@ -259,6 +355,45 @@ function App() {
     }))
     .filter((group) => group.fields.length > 0)
 
+  function closePasteDialog() {
+    setPasteDialogOpen(false)
+    setPasteText('')
+    setParseError('')
+  }
+
+  function analyzePastedLogs(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const parsed = parseLogText(pasteText)
+    if (parsed.entries.length === 0) {
+      setParseError('Paste at least one non-empty log line to analyze.')
+      return
+    }
+
+    setLogs(parsed.entries)
+    setDataSource('pasted')
+    setParsedLineCount(parsed.lineCount)
+    setRedactedCount(parsed.redactedCount)
+    setQuery('')
+    setAppliedQuery('')
+    setQueryMode('search')
+    setResultSearch('')
+    setGrouping('None')
+    setExpandedLog(null)
+    closePasteDialog()
+  }
+
+  function restoreSampleData() {
+    setLogs(demoLogs)
+    setDataSource('sample')
+    setParsedLineCount(0)
+    setRedactedCount(0)
+    setQuery('level=ERROR')
+    setAppliedQuery('level=ERROR')
+    setResultSearch('')
+    setGrouping('None')
+    setExpandedLog(null)
+  }
+
   function runQuery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setAppliedQuery(query)
@@ -266,12 +401,15 @@ function App() {
   }
 
   function applyFieldQuery(value: string) {
+    if (!value) return
     setQuery(value)
     setAppliedQuery(value)
+    setQueryMode('search')
     setExpandedLog(null)
   }
 
   return (
+    <>
     <div className="app-shell">
       <aside className="icon-rail" aria-label="Primary navigation">
         <a className="rail-brand" href="#workspace" aria-label="LogLens home">
@@ -347,7 +485,7 @@ function App() {
                 {group.fields.map((field) => {
                   const FieldIcon = fieldIcon(field.kind)
                   const uniqueValues = new Set(
-                    demoLogs.map((log) => getFieldValue(log, field.name)),
+                    logs.map((log) => getFieldValue(log, field.name)).filter(Boolean),
                   ).size
                   return (
                     <button
@@ -355,7 +493,9 @@ function App() {
                       key={field.name}
                       type="button"
                       title={`Filter by ${field.name}`}
-                      onClick={() => applyFieldQuery(field.query)}
+                      onClick={() =>
+                        applyFieldQuery(getFieldQuery(field.name, logs))
+                      }
                     >
                       <FieldIcon size={13} className={`field-icon field-${field.kind}`} />
                       <span>{field.name}</span>
@@ -399,7 +539,7 @@ function App() {
           <div className="global-actions">
             <span className="dataset-chip">
               <Database size={12} />
-              Sample dataset
+              {dataSource === 'sample' ? 'Sample dataset' : 'Pasted logs'}
             </span>
             <span className="top-divider" />
             <span className="local-chip">
@@ -409,7 +549,7 @@ function App() {
             <span className="top-divider" />
             <span className="top-time">
               <Clock3 size={13} />
-              Last 3h
+              {dataSource === 'sample' ? 'Last 3h' : 'Full log range'}
               <ChevronDown size={12} />
             </span>
             <span className="icon-button top-help" title="Privacy-first demo">
@@ -448,9 +588,20 @@ function App() {
               </button>
             </div>
             <span className="query-source">
-              Source <strong>edge-gateway</strong>
+              Source <strong>{dataSource === 'sample' ? 'edge-gateway' : 'local paste'}</strong>
             </span>
             <span className="query-toolbar-spacer" />
+            <button
+              className="paste-button"
+              type="button"
+              onClick={() => {
+                setParseError('')
+                setPasteDialogOpen(true)
+              }}
+            >
+              <FileText size={14} />
+              Paste logs
+            </button>
             <button className="quiet-button" type="button" disabled title="Saved queries coming soon">
               <Layers size={14} />
               Saved queries
@@ -501,7 +652,7 @@ function App() {
               <div className="panel-title">
                 <ChevronDown size={14} className="collapse-chevron" />
                 <h2 id="histogram-title">Event volume</h2>
-                <span className="panel-meta">5 min buckets</span>
+                <span className="panel-meta">{histogram.granularity} buckets</span>
               </div>
               <div className="chart-controls">
                 <span className="chart-legend">
@@ -509,7 +660,7 @@ function App() {
                   Events
                 </span>
                 <span className="chart-divider" />
-                <span className="chart-granularity">5m</span>
+                <span className="chart-granularity">{histogram.granularity}</span>
                 <button className="icon-button chart-menu" type="button" disabled title="Chart settings coming soon">
                   <Filter size={14} />
                 </button>
@@ -518,11 +669,11 @@ function App() {
             <div
               className="histogram"
               role="img"
-              aria-label="Sample event volume over the last three hours"
+              aria-label={`${dataSource === 'sample' ? 'Sample' : 'Pasted'} event volume`}
             >
               <div className="chart-y-labels">
-                <span>8</span>
-                <span>4</span>
+                <span>{histogramMaximum}</span>
+                <span>{Math.ceil(histogramMaximum / 2)}</span>
                 <span>0</span>
               </div>
               <div className="chart-plot">
@@ -530,24 +681,23 @@ function App() {
                 <div className="chart-gridline grid-middle" />
                 <div className="chart-gridline grid-bottom" />
                 <div className="chart-bars">
-                  {histogram.map((count, index) => (
+                  {histogram.counts.map((count, index) => (
                     <div className="chart-bar-slot" key={`${index}-${count}`}>
                       <span
                         className="chart-bar"
-                        style={{ height: `${Math.max(7, (count / 8) * 100)}%` }}
+                        style={{
+                          height: `${(count / histogramMaximum) * 100}%`,
+                          opacity: count === 0 ? 0.18 : undefined,
+                        }}
                         title={`${count} events`}
                       />
                     </div>
                   ))}
                 </div>
                 <div className="chart-x-labels">
-                  <span>11:30</span>
-                  <span>12:00</span>
-                  <span>12:30</span>
-                  <span>13:00</span>
-                  <span>13:30</span>
-                  <span>14:00</span>
-                  <span>14:30</span>
+                  {histogram.labels.map((label, index) => (
+                    <span key={`${label}-${index}`}>{label}</span>
+                  ))}
                 </div>
               </div>
             </div>
@@ -559,7 +709,20 @@ function App() {
                 <span className="results-count">{filteredLogs.length}</span>
                 <span>events</span>
                 <span className="summary-separator">·</span>
-                <span className="result-sample-label">sample data</span>
+                <span className="result-sample-label">
+                  {dataSource === 'sample'
+                    ? 'sample data'
+                    : `${parsedLineCount} lines · ${redactedCount} redactions`}
+                </span>
+                {dataSource === 'pasted' && (
+                  <button
+                    className="restore-sample-button"
+                    type="button"
+                    onClick={restoreSampleData}
+                  >
+                    Use sample
+                  </button>
+                )}
               </div>
               <div className="results-controls">
                 <label className="group-control">
@@ -579,9 +742,9 @@ function App() {
                 <button
                   className="icon-button export-button"
                   type="button"
-                  onClick={() => downloadCsv(filteredLogs)}
-                  title="Download filtered sample logs as CSV"
-                  aria-label="Download filtered sample logs as CSV"
+                  onClick={() => downloadCsv(filteredLogs, dataSource)}
+                  title="Download redacted results as CSV"
+                  aria-label="Download redacted results as CSV"
                 >
                   <ArrowDownToLine size={15} />
                 </button>
@@ -592,7 +755,7 @@ function App() {
               <div className="table-summary">
                 <span className="sample-status">
                   <span className="status-pulse" />
-                  Sample
+                  {dataSource === 'sample' ? 'Sample' : 'Pasted'}
                 </span>
                 <span className="toolbar-separator">/</span>
                 <span>{filteredLogs.length} rows</span>
@@ -712,17 +875,27 @@ function App() {
                             <td className="message-column message-cell" title={log.message}>
                               {log.message}
                             </td>
-                            <td className="service-column mono-cell">{log.service}</td>
-                            <td className="duration-column mono-cell">{log.durationMs}</td>
-                            <td className="host-column mono-cell">{log.host}</td>
+                            <td className="service-column mono-cell">{log.service ?? '—'}</td>
+                            <td className="duration-column mono-cell">{log.durationMs ?? '—'}</td>
+                            <td className="host-column mono-cell">{log.host ?? '—'}</td>
                             <td className="status-column">
-                              <span className={`status-pill status-${Math.floor(log.status / 100)}xx`}>
-                                {log.status}
-                              </span>
+                              {log.status === undefined ? (
+                                '—'
+                              ) : (
+                                <span className={`status-pill status-${Math.floor(log.status / 100)}xx`}>
+                                  {log.status}
+                                </span>
+                              )}
                             </td>
                             <td className="region-column region-cell">
-                              <Globe size={12} />
-                              {log.region}
+                              {log.region ? (
+                                <>
+                                  <Globe size={12} />
+                                  {log.region}
+                                </>
+                              ) : (
+                                '—'
+                              )}
                             </td>
                           </tr>
                           {expandedLog === log.id && (
@@ -734,9 +907,14 @@ function App() {
                                     <div className="detail-heading">
                                       <AlertCircle size={14} />
                                       <span>Event details</span>
-                                      <code>{log.requestId}</code>
+                                      <code>{log.requestId ?? '—'}</code>
                                     </div>
                                     <p>{log.message}</p>
+                                    {log.sourceLine && (
+                                      <p className="source-line">
+                                        Line {log.lineNumber}: {log.sourceLine}
+                                      </p>
+                                    )}
                                     {log.stackTrace && (
                                       <pre className="stack-trace">
                                         {log.stackTrace.join('\n')}
@@ -746,19 +924,19 @@ function App() {
                                   <dl className="detail-metadata">
                                     <div>
                                       <dt>Service</dt>
-                                      <dd>{log.service}</dd>
+                                      <dd>{log.service ?? '—'}</dd>
                                     </div>
                                     <div>
                                       <dt>Host</dt>
-                                      <dd>{log.host}</dd>
+                                      <dd>{log.host ?? '—'}</dd>
                                     </div>
                                     <div>
                                       <dt>Region</dt>
-                                      <dd>{log.region}</dd>
+                                      <dd>{log.region ?? '—'}</dd>
                                     </div>
                                     <div>
                                       <dt>Duration</dt>
-                                      <dd>{log.durationMs} ms</dd>
+                                      <dd>{log.durationMs === undefined ? '—' : `${log.durationMs} ms`}</dd>
                                     </div>
                                   </dl>
                                 </div>
@@ -775,7 +953,8 @@ function App() {
             <footer className="results-footer">
               <span>
                 Showing <strong>{filteredLogs.length}</strong> of{' '}
-                <strong>{demoLogs.length}</strong> sample events
+                <strong>{logs.length}</strong>{' '}
+                {dataSource === 'sample' ? 'sample events' : 'parsed events'}
               </span>
               <span className="footer-privacy">
                 <LockKeyhole size={12} />
@@ -786,6 +965,86 @@ function App() {
         </div>
       </main>
     </div>
+    {pasteDialogOpen &&
+      createPortal(
+        <div
+          className="paste-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closePasteDialog()
+          }}
+        >
+          <section
+            className="paste-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="paste-dialog-title"
+          >
+            <header className="paste-dialog-header">
+              <div className="paste-dialog-heading">
+                <span className="paste-dialog-icon">
+                  <FileText size={17} />
+                </span>
+                <div>
+                  <h2 id="paste-dialog-title">Analyze pasted logs</h2>
+                  <p>Parse and inspect logs locally in this browser.</p>
+                </div>
+              </div>
+              <button
+                className="icon-button"
+                type="button"
+                onClick={closePasteDialog}
+                aria-label="Close paste logs dialog"
+              >
+                <X size={16} />
+              </button>
+            </header>
+            <form className="paste-form" onSubmit={analyzePastedLogs}>
+              <label htmlFor="paste-log-input">Log input</label>
+              <textarea
+                id="paste-log-input"
+                autoFocus
+                value={pasteText}
+                onChange={(event) => {
+                  setPasteText(event.target.value)
+                  setParseError('')
+                }}
+                placeholder={'Paste plain-text or JSON logs here…\n\n2026-11-29T14:17:58Z ERROR upstream request failed'}
+                spellCheck={false}
+                aria-describedby="paste-privacy-note"
+              />
+              {parseError && (
+                <p className="paste-error" role="alert">
+                  {parseError}
+                </p>
+              )}
+              <div className="paste-dialog-meta">
+                <span>
+                  {pasteText.split(/\r\n?|\n/).filter((line) => line.trim()).length} non-empty lines
+                </span>
+                <span className="paste-privacy" id="paste-privacy-note">
+                  <LockKeyhole size={12} />
+                  Never uploaded
+                </span>
+              </div>
+              <p className="redaction-disclaimer">
+                Common emails and labeled secrets are masked before results appear.
+                Redaction is best-effort; review output before sharing.
+              </p>
+              <footer className="paste-dialog-actions">
+                <button className="cancel-button" type="button" onClick={closePasteDialog}>
+                  Cancel
+                </button>
+                <button className="run-button analyze-button" type="submit" disabled={!pasteText.trim()}>
+                  <Play size={13} fill="currentColor" />
+                  Analyze logs
+                </button>
+              </footer>
+            </form>
+          </section>
+        </div>,
+        document.body,
+      )}
+    </>
   )
 }
 
